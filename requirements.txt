@@ -5,9 +5,15 @@
 numpy==2.0.2
 scipy==1.14.1
 
+# Optional: kennard_stone(..., use_numba=True), and the benchmarks.
+numba==0.60.0
+# Threading layer for numba on Linux (Windows uses OpenMP out of the box).
+# After installing: export LD_LIBRARY_PATH=$VIRTUAL_ENV/lib:$LD_LIBRARY_PATH
+# See OPTIMISATION.md section 6.
+tbb==2021.13.1; sys_platform == "linux"
+
 # Project environment
 scikit-learn==1.5.2
 
-# Development only: tests and the numba comparison in benchmarks/
+# Development only
 pytest==8.3.3
-numba==0.60.0

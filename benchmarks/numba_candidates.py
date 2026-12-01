@@ -1,9 +1,14 @@
 """
 Numba versions of the Kennard-Stone selection loop that were benchmarked
-against the pure NumPy implementation in kennard_stone.py and NOT adopted.
-Kept only so the comparison in OPTIMISATION.md can be reproduced.
+and NOT adopted. Kept only so the comparisons in OPTIMISATION.md and
+SCALING.md can be reproduced. The version that WAS adopted is
+kennard_stone._select_remaining_numba (use_numba=True).
 
-Both produce exactly the same order as kennard_stone.kennard_stone.
+  _select_serial             single thread, fused loop with ifs on loaded data
+  _select_parallel           the same, split over threads (prange)
+  _select_serial_branchless  single thread, written like the adopted kernel
+
+All produce exactly the same order as kennard_stone.kennard_stone.
 """
 
 import os
@@ -76,6 +81,31 @@ def _select_parallel(condensed, n, order, min_dist, n_chunks):
             if chunk_best_dist[c] > best_dist:
                 best_dist = chunk_best_dist[c]
                 best = chunk_best[c]
+        order[step] = best
+        min_dist[best] = -np.inf
+
+
+@numba.njit(cache=True)
+def _select_serial_branchless(condensed, n, order, min_dist, column_offsets, n_steps):
+    # Single-threaded version of kennard_stone._select_remaining_numba (no
+    # thread start-up cost per step). Runs steps 2 .. n_steps + 1.
+    for step in range(2, 2 + n_steps):
+        last = order[step - 1]
+        last_row_start = n * last - last * (last + 1) // 2
+        for k in range(last):  # k < last: scattered
+            d = condensed[column_offsets[k] + last]
+            m = min_dist[k]
+            min_dist[k] = d if d < m else m
+        for k in range(last + 1, n):  # k > last: contiguous
+            d = condensed[last_row_start + (k - last - 1)]
+            m = min_dist[k]
+            min_dist[k] = d if d < m else m
+        best = 0
+        best_dist = min_dist[0]
+        for k in range(1, n):
+            if min_dist[k] > best_dist:
+                best_dist = min_dist[k]
+                best = k
         order[step] = best
         min_dist[best] = -np.inf
 

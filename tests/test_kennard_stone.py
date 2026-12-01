@@ -9,6 +9,11 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
 from kennard_stone import get_test_set, kennard_stone  # noqa: E402
 
+try:
+    import numba
+except ImportError:
+    numba = None
+
 
 def reference_kennard_stone(X, metric="euclidean"):
     """
@@ -27,26 +32,71 @@ def reference_kennard_stone(X, metric="euclidean"):
     return np.array(order)
 
 
+# Every result check runs on both selection loops.
+BACKENDS = [
+    pytest.param(False, id="numpy"),
+    pytest.param(True, id="numba",
+                 marks=pytest.mark.skipif(numba is None, reason="numba not installed")),
+]
+
+
+@pytest.mark.parametrize("use_numba", BACKENDS)
 @pytest.mark.parametrize("n, n_features, seed", [(2, 3, 0), (3, 2, 1), (10, 2, 2),
                                                  (57, 5, 3), (200, 10, 4)])
-def test_matches_square_form_reference(n, n_features, seed):
+def test_matches_square_form_reference(use_numba, n, n_features, seed):
     X = np.random.default_rng(seed).normal(size=(n, n_features))
-    order = kennard_stone(pdist(X))
+    order = kennard_stone(pdist(X), use_numba=use_numba)
     np.testing.assert_array_equal(order, reference_kennard_stone(X))
 
 
+@pytest.mark.parametrize("use_numba", BACKENDS)
 @pytest.mark.parametrize("metric", ["cityblock", "cosine", "chebyshev"])
-def test_other_metrics(metric):
+def test_other_metrics(use_numba, metric):
     X = np.random.default_rng(5).uniform(size=(80, 4))
-    order = kennard_stone(pdist(X, metric=metric))
+    order = kennard_stone(pdist(X, metric=metric), use_numba=use_numba)
     np.testing.assert_array_equal(order, reference_kennard_stone(X, metric))
 
 
-def test_ties_broken_like_reference():
+@pytest.mark.parametrize("use_numba", BACKENDS)
+def test_ties_broken_like_reference(use_numba):
     # Integer grid points produce many exactly equal distances.
     X = np.array([[i, j] for i in range(6) for j in range(6)], dtype=float)
-    order = kennard_stone(pdist(X))
+    order = kennard_stone(pdist(X), use_numba=use_numba)
     np.testing.assert_array_equal(order, reference_kennard_stone(X))
+
+
+@pytest.mark.parametrize("use_numba", BACKENDS)
+@pytest.mark.parametrize("n_select", [0, 1, 2, 3, 25, 299, 300, 1000])
+def test_n_select_gives_prefix_of_full_order(use_numba, n_select):
+    d = pdist(np.random.default_rng(10).normal(size=(300, 4)))
+    full = kennard_stone(d, use_numba=use_numba)
+    part = kennard_stone(d, n_select=n_select, use_numba=use_numba)
+    assert len(part) == min(n_select, 300)  # more than n_samples is capped
+    np.testing.assert_array_equal(part, full[:n_select])
+
+
+@pytest.mark.skipif(numba is None, reason="numba not installed")
+@pytest.mark.parametrize("threads", [1, 2, 3, None])
+def test_numba_thread_counts(threads):
+    # Different chunkings, including more chunks than samples (n = 5),
+    # must not change the order.
+    default = numba.get_num_threads()
+    try:
+        numba.set_num_threads(threads or numba.config.NUMBA_NUM_THREADS)
+        for n, seed in [(5, 11), (500, 12)]:
+            X = np.random.default_rng(seed).normal(size=(n, 3))
+            d = pdist(X)
+            np.testing.assert_array_equal(kennard_stone(d, use_numba=True),
+                                          kennard_stone(d, use_numba=False))
+    finally:
+        numba.set_num_threads(default)
+
+
+@pytest.mark.skipif(numba is None, reason="numba not installed")
+def test_numba_and_numpy_agree_on_larger_input():
+    d = pdist(np.random.default_rng(6).normal(size=(1500, 8)))
+    np.testing.assert_array_equal(kennard_stone(d, use_numba=True),
+                                  kennard_stone(d, use_numba=False))
 
 
 def test_returns_permutation_starting_with_furthest_pair():
