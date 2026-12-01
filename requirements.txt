@@ -1,0 +1,13 @@
+# Python 3.12.x
+# Versions pinned to the same release window as scikit-learn 1.5 (mid/late 2024).
+
+# Needed by kennard_stone.py
+numpy==2.0.2
+scipy==1.14.1
+
+# Project environment
+scikit-learn==1.5.2
+
+# Development only: tests and the numba comparison in benchmarks/
+pytest==8.3.3
+numba==0.60.0
